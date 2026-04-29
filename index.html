@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Focus Island · 专注岛</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/vue@2.7.16/dist/vue.min.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Idle Screen (Auto Screen Off) -->
+    <div v-if="idleScreen" class="idle-screen">
+      <div class="idle-content">
+        <div class="pixel-tree-large">🌲</div>
+        <p class="idle-text">专注岛 · 待机中</p>
+        <p class="idle-hint">点击任意处唤醒</p>
+      </div>
+    </div>
+
+    <!-- Main App -->
+    <div v-else class="app-container" @click="resetIdleTimer" @touchstart="resetIdleTimer">
+      <!-- Top Status Bar -->
+      <div class="top-bar">
+        <div class="top-bar-left">
+          <span class="pixel-icon">🌲</span>
+          <span class="app-title">专注岛</span>
+        </div>
+        <div class="top-bar-right">
+          <span v-if="currentUser" class="user-badge">{{ currentUser.name }}</span>
+          <span class="clock">{{ currentTime }}</span>
+        </div>
+      </div>
+
+      <!-- Study Page -->
+      <div v-if="currentPage === 'study'" class="page study-page">
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="stat-label">本次时长</div>
+            <div class="stat-value">{{ formatTime(sessionTime) }}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">今日总时长</div>
+            <div class="stat-value">{{ formatTime(todayTotalTime) }}</div>
+          </div>
+        </div>
+
+        <!-- Camera Preview -->
+        <div class="camera-section">
+          <div class="camera-feed" @click="toggleCamera">
+            <video ref="cameraVideo" autoplay playsinline muted></video>
+            <div v-if="!cameraActive" class="camera-off-overlay">
+              <span class="pixel-icon-large">📷</span>
+              <span>点击开启摄像头</span>
+            </div>
+          </div>
+          <div class="camera-toggle" @click="toggleCamera">
+            <span>{{ cameraActive ? '🟢 摄像头开' : '🔴 摄像头关' }}</span>
+          </div>
+        </div>
+
+        <!-- Focus Session Controls -->
+        <div class="session-controls">
+          <div v-if="!sessionActive" class="pixel-btn large-btn start-btn" @click="startSession">
+            ▶ 开始自习
+          </div>
+          <div v-else class="control-group">
+            <div v-if="!sessionPaused" class="pixel-btn med-btn pause-btn" @click="pauseSession">
+              ⏸ 暂停
+            </div>
+            <div v-else class="pixel-btn med-btn resume-btn" @click="resumeSession">
+              ▶ 继续
+            </div>
+            <div class="pixel-btn med-btn stop-btn" @click="endSession">
+              ■ 结束
+            </div>
+          </div>
+          <div v-if="sessionActive" class="session-status">
+            <span class="pulse-dot"></span>
+            {{ sessionPaused ? '已暂停' : '自习中...' }}
+          </div>
+        </div>
+      </div>
+
+      <!-- History Page -->
+      <div v-if="currentPage === 'history'" class="page history-page">
+        <h2 class="page-title">🏆 今日排行榜</h2>
+        <div class="device-info">
+          <span>设备开机: {{ deviceStartTime }}</span>
+        </div>
+        <div class="leaderboard">
+          <div v-if="todayRecords.length === 0" class="empty-state">
+            <p>📖 今日暂无学习记录</p>
+          </div>
+          <div v-for="(record, index) in sortedRecords" :key="record.id"
+               class="leaderboard-item" :class="'rank-' + (index + 1)">
+            <div class="rank-badge">
+              <span v-if="index === 0" class="rank-icon">🥇</span>
+              <span v-else-if="index === 1" class="rank-icon">🥈</span>
+              <span v-else-if="index === 2" class="rank-icon">🥉</span>
+              <span v-else class="rank-number">{{ index + 1 }}</span>
+            </div>
+            <div class="record-info">
+              <div class="record-name">{{ record.name }}</div>
+              <div class="record-id">{{ record.studentId }}</div>
+            </div>
+            <div class="record-time">{{ formatTime(record.duration) }}</div>
+          </div>
+        </div>
+        <!-- Upload Button -->
+        <div class="upload-section">
+          <div class="pixel-btn upload-btn" @click="uploadData">
+            {{ uploadStatus || '☁ 上传至总数据库' }}
+          </div>
+        </div>
+      </div>
+
+      <!-- User Page -->
+      <div v-if="currentPage === 'user'" class="page user-page">
+        <div v-if="!currentUser" class="login-section">
+          <h2 class="page-title">🔐 用户登录</h2>
+          <div class="login-form">
+            <div class="form-group">
+              <label class="pixel-label">学号</label>
+              <input type="text" class="pixel-input" v-model="loginForm.studentId"
+                     placeholder="请输入学号" @keyup.enter="handleLogin">
+            </div>
+            <div class="form-group">
+              <label class="pixel-label">姓名</label>
+              <input type="text" class="pixel-input" v-model="loginForm.name"
+                     placeholder="请输入姓名" @keyup.enter="handleLogin">
+            </div>
+            <div class="pixel-btn login-btn" @click="handleLogin">
+              ▶ 登录
+            </div>
+          </div>
+          <!-- Quick login for demo -->
+          <div class="demo-users">
+            <p class="demo-label">演示快速登录:</p>
+            <div class="demo-btn-row">
+              <div class="pixel-btn small-btn" @click="quickLogin('2024001', '张三')">张三</div>
+              <div class="pixel-btn small-btn" @click="quickLogin('2024002', '李四')">李四</div>
+              <div class="pixel-btn small-btn" @click="quickLogin('2024003', '王五')">王五</div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="profile-section">
+          <h2 class="page-title">👤 用户信息</h2>
+          <div class="profile-card">
+            <div class="avatar">🌿</div>
+            <div class="profile-name">{{ currentUser.name }}</div>
+            <div class="profile-id">{{ currentUser.studentId }}</div>
+          </div>
+          <div class="profile-stats">
+            <div class="profile-stat">
+              <span class="stat-label">今日学习</span>
+              <span class="stat-val">{{ formatTime(todayTotalTime) }}</span>
+            </div>
+            <div class="profile-stat">
+              <span class="stat-label">会话次数</span>
+              <span class="stat-val">{{ userSessionCount }}</span>
+            </div>
+          </div>
+          <div class="pixel-btn logout-btn" @click="handleLogout">
+            🚪 退出登录
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Navigation -->
+      <div class="bottom-nav">
+        <div class="nav-item" :class="{ active: currentPage === 'study' }" @click="switchPage('study')">
+          <div class="nav-icon">📖</div>
+          <div class="nav-label">学习</div>
+        </div>
+        <div class="nav-item" :class="{ active: currentPage === 'history' }" @click="switchPage('history')">
+          <div class="nav-icon">🏆</div>
+          <div class="nav-label">历史</div>
+        </div>
+        <div class="nav-item" :class="{ active: currentPage === 'user' }" @click="switchPage('user')">
+          <div class="nav-icon">👤</div>
+          <div class="nav-label">用户</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
